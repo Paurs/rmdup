@@ -1,4 +1,5 @@
 use clap::Parser;
+use indicatif::{ProgressBar, ProgressStyle};
 use memmap2::Mmap;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -42,16 +43,27 @@ fn list_files(path: PathBuf) -> Vec<PathBuf> {
 }
 
 fn duplicate_check(files: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
+    let pb = ProgressBar::new((files.len() * 2) as u64);
+    let stlye = ProgressStyle::with_template(
+        "[{elapsed_precise}] {bar:40.cyan/blue} {pos:>7}/{len:7} {msg}",
+    )
+    .unwrap();
+    pb.set_style(stlye);
+
     let mut grouped_files: HashMap<u64, Vec<PathBuf>> = HashMap::new();
 
+    pb.set_message("Group by filelength");
     for file in files {
         grouped_files
             .entry(file.metadata()?.len())
             .or_insert(vec![])
             .push(file);
+        pb.inc(1);
     }
 
     let mut duplicates = Vec::new();
+
+    pb.set_message("Calculate Hashes");
 
     for (_, files) in &grouped_files {
         if files.len() >= 2 {
@@ -64,7 +76,11 @@ fn duplicate_check(files: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
                 duplicates.extend_from_slice(&files[1..]);
             }
         }
+
+        pb.inc(files.len() as u64);
     }
+
+    pb.finish();
 
     Ok(duplicates)
 }
