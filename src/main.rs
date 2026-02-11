@@ -1,5 +1,9 @@
 use clap::Parser;
+use memmap2::Mmap;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::{fs, io};
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
@@ -10,8 +14,65 @@ struct Cli {
     dry_run: bool,
 }
 
-fn main() {
+fn main() -> io::Result<()> {
     let args = Cli::parse();
 
-    println!("Path: {:?}", args.path)
+    println!("Path: {:?}", args.path);
+
+    let dubs = dublicate_check(list_files(args.path))?;
+
+    delete_files(dubs)
+}
+
+fn list_files(path: PathBuf) -> Vec<PathBuf> {
+    fs::read_dir(path)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+fn dublicate_check(files: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
+    let mut grouped_files: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+
+    for file in files {
+        grouped_files
+            .entry(file.metadata()?.len())
+            .or_insert(vec![])
+            .push(file);
+    }
+
+    let mut dublicates = Vec::new();
+
+    for (_, files) in &grouped_files {
+        if files.len() >= 2 {
+            let mut hashes = Vec::new();
+            for file in files {
+                hashes.push(hash_file_mmap(file)?);
+            }
+
+            if hashes.iter().all(|h| h == &hashes[0]) {
+                dublicates.extend_from_slice(&files[1..]);
+            }
+        }
+    }
+
+    Ok(dublicates)
+}
+
+fn delete_files(files: Vec<PathBuf>) -> io::Result<()> {
+    files.iter().try_for_each(|path| fs::remove_file(path))
+}
+
+fn hash_file_mmap(path: &PathBuf) -> io::Result<String> {
+    let file = fs::File::open(path)?;
+
+    let mut hasher = Sha256::new();
+
+    let mmap = unsafe { Mmap::map(&file)? };
+
+    hasher.update(&mmap);
+
+    Ok(hex::encode(hasher.finalize()))
 }
