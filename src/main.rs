@@ -19,9 +19,9 @@ fn main() -> io::Result<()> {
 
     println!("Path: {:?}", args.path);
 
-    let dubs = dublicate_check(list_files(args.path))?;
+    let duplicates = duplicate_check(list_files(args.path))?;
 
-    delete_files(dubs)
+    delete_files(duplicates)
 }
 
 fn list_files(path: PathBuf) -> Vec<PathBuf> {
@@ -33,7 +33,7 @@ fn list_files(path: PathBuf) -> Vec<PathBuf> {
         .collect()
 }
 
-fn dublicate_check(files: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
+fn duplicate_check(files: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
     let mut grouped_files: HashMap<u64, Vec<PathBuf>> = HashMap::new();
 
     for file in files {
@@ -43,7 +43,7 @@ fn dublicate_check(files: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
             .push(file);
     }
 
-    let mut dublicates = Vec::new();
+    let mut duplicates = Vec::new();
 
     for (_, files) in &grouped_files {
         if files.len() >= 2 {
@@ -53,12 +53,12 @@ fn dublicate_check(files: Vec<PathBuf>) -> std::io::Result<Vec<PathBuf>> {
             }
 
             if hashes.iter().all(|h| h == &hashes[0]) {
-                dublicates.extend_from_slice(&files[1..]);
+                duplicates.extend_from_slice(&files[1..]);
             }
         }
     }
 
-    Ok(dublicates)
+    Ok(duplicates)
 }
 
 fn delete_files(files: Vec<PathBuf>) -> io::Result<()> {
