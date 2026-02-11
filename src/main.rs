@@ -20,8 +20,16 @@ fn main() -> io::Result<()> {
     println!("Path: {:?}", args.path);
 
     let duplicates = duplicate_check(list_files(args.path))?;
+    if args.dry_run {
+        println!("Files to be deleted:");
+        for path in duplicates {
+            println!("{:?}", path);
+        }
 
-    delete_files(duplicates)
+        Ok(())
+    } else {
+        delete_files(duplicates)
+    }
 }
 
 fn list_files(path: PathBuf) -> Vec<PathBuf> {
