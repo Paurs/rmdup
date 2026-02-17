@@ -73,7 +73,7 @@ where
     for file in files {
         grouped_files
             .entry(file.metadata()?.len())
-            .or_insert(vec![])
+            .or_default()
             .push(file);
     }
 
@@ -106,7 +106,7 @@ where
 }
 
 fn delete_files(files: Vec<PathBuf>) -> io::Result<()> {
-    files.iter().try_for_each(|path| fs::remove_file(path))
+    files.iter().try_for_each(fs::remove_file)
 }
 
 // hash full file
@@ -126,7 +126,7 @@ fn hash_file(path: &PathBuf) -> io::Result<String> {
 fn partial_hash(path: &PathBuf) -> io::Result<String> {
     let mut file = fs::File::open(path)?;
     let mut buffer = [0; 4096];
-    file.read(&mut buffer)?;
+    file.read_exact(&mut buffer)?;
 
     let mut hasher = Sha256::new();
     hasher.update(buffer);
