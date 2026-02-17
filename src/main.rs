@@ -26,24 +26,29 @@ fn main() -> io::Result<()> {
     println!("Path: {:?}", args.path);
 
     let duplicates = if args.full {
-        duplicate_check(list_files(args.path), hash_file)?
+        duplicate_check(list_files(&args.path), hash_file)?
     } else {
-        duplicate_check(list_files(args.path), partial_hash)?
+        duplicate_check(list_files(&args.path), partial_hash)?
     };
 
     if args.dry_run {
         println!("Files to be deleted:");
-        for path in duplicates {
+        for path in &duplicates {
             println!("{:?}", path);
         }
 
+        println!(
+            "\nFound {} dublicate files in {}",
+            &duplicates.len(),
+            &args.path.display()
+        );
         Ok(())
     } else {
         delete_files(duplicates)
     }
 }
 
-fn list_files(path: PathBuf) -> Vec<PathBuf> {
+fn list_files(path: &PathBuf) -> Vec<PathBuf> {
     fs::read_dir(path)
         .unwrap()
         .filter_map(|entry| entry.ok())
