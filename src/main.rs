@@ -68,16 +68,16 @@ where
     .unwrap();
     pb.set_style(stlye);
 
-    let mut grouped_files: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+    let mut grouped_by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
 
     for file in files {
-        grouped_files
+        grouped_by_size
             .entry(file.metadata()?.len())
             .or_default()
             .push(file);
     }
 
-    let duplicates = grouped_files
+    let duplicates = grouped_by_size
         .par_iter()
         .filter(|(_, files)| files.len() >= 2)
         .filter_map(|(_, files)| {
@@ -90,9 +90,20 @@ where
                 .collect::<Option<Vec<_>>>()?;
 
             if hashes.iter().all(|hash| hash == &hashes[0]) {
+                // Single duplicate group
                 Some(files[1..].to_vec())
             } else {
-                None
+                // Multiple groups of duplicates of same file size
+                let mut grouped_by_hash: HashMap<&str, Vec<&PathBuf>> = HashMap::new();
+                for (i, file) in files.iter().enumerate() {
+                    grouped_by_hash.entry(&hashes[i]).or_default().push(file);
+                }
+                let dups: Vec<PathBuf> = grouped_by_hash
+                    .into_values()
+                    .filter(|group| group.len() >= 2)
+                    .flat_map(|group| group.into_iter().skip(1)).cloned()
+                    .collect();
+                Some(dups)
             }
         })
         .flatten()
