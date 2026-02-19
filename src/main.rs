@@ -23,7 +23,7 @@ struct Cli {
 fn main() -> io::Result<()> {
     let args = Cli::parse();
 
-    println!("Path: {:?}", args.path);
+    println!("Target Path: {:?}", args.path);
 
     let duplicates = if args.full {
         duplicate_check(list_files(&args.path), hash_file)?
@@ -32,19 +32,26 @@ fn main() -> io::Result<()> {
     };
 
     if args.dry_run {
-        println!("Files to be deleted:");
-        for path in &duplicates {
-            println!("{:?}", path);
+        print!("Files to be deleted: ");
+        if duplicates.is_empty() {
+            println!("None")
+        } else {
+            for path in &duplicates {
+                println!("{:?}", path);
+            }
+
+            println!(
+                "\nFound {} dublicate files in {}",
+                &duplicates.len(),
+                &args.path.display()
+            );
         }
 
-        println!(
-            "\nFound {} dublicate files in {}",
-            &duplicates.len(),
-            &args.path.display()
-        );
         Ok(())
     } else {
-        delete_files(duplicates)
+        delete_files(&duplicates)?;
+        println!("Deleted {} files.", duplicates.len());
+        Ok(())
     }
 }
 
@@ -77,6 +84,9 @@ where
             .push(file);
     }
 
+    pb.set_message("Calculate Hashes");
+
+    // This is a mess
     let duplicates = grouped_by_size
         .par_iter()
         .filter(|(_, files)| files.len() >= 2)
@@ -101,7 +111,8 @@ where
                 let dups: Vec<PathBuf> = grouped_by_hash
                     .into_values()
                     .filter(|group| group.len() >= 2)
-                    .flat_map(|group| group.into_iter().skip(1)).cloned()
+                    .flat_map(|group| group.into_iter().skip(1))
+                    .cloned()
                     .collect();
                 Some(dups)
             }
@@ -109,14 +120,12 @@ where
         .flatten()
         .collect();
 
-    pb.set_message("Calculate Hashes");
-
-    pb.finish();
+    pb.finish_with_message("Done");
 
     Ok(duplicates)
 }
 
-fn delete_files(files: Vec<PathBuf>) -> io::Result<()> {
+fn delete_files(files: &Vec<PathBuf>) -> io::Result<()> {
     files.iter().try_for_each(fs::remove_file)
 }
 
