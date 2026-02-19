@@ -321,7 +321,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rmdub"
+name = "rmdup"
 version = "0.1.0"
 dependencies = [
  "clap",
