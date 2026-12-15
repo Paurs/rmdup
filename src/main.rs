@@ -3,7 +3,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use memmap2::Mmap;
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
 use std::{fs, io};
@@ -100,21 +100,23 @@ fn duplicate_check(files: Vec<PathBuf>, partial: bool) -> io::Result<Vec<PathBuf
             }
 
             // Group by their hash
-            let mut candidates: HashMap<String, Vec<PathBuf>> = HashMap::new();
+            let mut seen = HashSet::new();
+            let mut duplicates = Vec::new();
             for file in files {
                 let hash = if partial {
                     partial_hash(&file)?
                 } else {
                     hash_file(&file)?
                 };
-                candidates.entry(hash).or_default().push(file);
+
+                if !seen.insert(hash) {
+                    duplicates.push(file);
+                }
+
                 pb.inc(1);
             }
 
-            Ok(candidates
-                .into_values()
-                .flat_map(|group| group.into_iter().skip(1))
-                .collect())
+            Ok(duplicates)
         })
         .collect();
 
