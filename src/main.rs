@@ -18,6 +18,9 @@ struct Cli {
 
     #[arg(short, long)]
     full: bool,
+
+    #[arg(short)]
+    recursive: bool,
 }
 
 fn main() -> io::Result<()> {
@@ -25,11 +28,9 @@ fn main() -> io::Result<()> {
 
     println!("Target Path: {:?}", args.path);
 
-    let duplicates = if args.full {
-        duplicate_check(list_files(&args.path), hash_file)?
-    } else {
-        duplicate_check(list_files(&args.path), partial_hash)?
-    };
+    if args.recursive {}
+
+    let duplicates = duplicate_check(list_files(&args.path), args.full)?;
 
     if args.dry_run {
         print!("Files to be deleted: ");
@@ -53,6 +54,16 @@ fn main() -> io::Result<()> {
         println!("Deleted {} files.", duplicates.len());
         Ok(())
     }
+}
+
+#[allow(unused)]
+fn list_dirs(path: &PathBuf) -> Vec<PathBuf> {
+    fs::read_dir(path)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect()
 }
 
 fn list_files(path: &PathBuf) -> Vec<PathBuf> {
