@@ -19,7 +19,7 @@ struct Cli {
     #[arg(short, long)]
     partial: bool,
 
-    #[arg(short)]
+    #[arg(short, long)]
     recursive: bool,
 }
 
@@ -28,9 +28,8 @@ fn main() -> io::Result<()> {
 
     println!("Target Path: {:?}", args.path);
 
-    if args.recursive {}
-
-    let duplicates = duplicate_check(list_files(&args.path), args.partial)?;
+    let files = list_files(&args.path, args.recursive)?;
+    let duplicates = duplicate_check(files, args.partial)?;
 
     if args.dry_run {
         print!("Files to be deleted: ");
@@ -56,23 +55,21 @@ fn main() -> io::Result<()> {
     }
 }
 
-#[allow(unused)]
-fn list_dirs(path: &PathBuf) -> Vec<PathBuf> {
-    fs::read_dir(path)
-        .unwrap()
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect()
-}
+fn list_files(path: &PathBuf, recursive: bool) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
 
-fn list_files(path: &PathBuf) -> Vec<PathBuf> {
-    fs::read_dir(path)
-        .unwrap()
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .collect()
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+
+        if file_type.is_file() {
+            files.push(entry.path());
+        } else if recursive && file_type.is_dir() {
+            files.extend(list_files(&entry.path(), true)?);
+        }
+    }
+
+    Ok(files)
 }
 
 fn duplicate_check(files: Vec<PathBuf>, partial: bool) -> io::Result<Vec<PathBuf>> {
