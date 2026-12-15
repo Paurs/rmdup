@@ -145,6 +145,12 @@ fn hash_file(path: &PathBuf) -> io::Result<String> {
 // Calculate hash for the first 4KiB of a file
 fn partial_hash(path: &PathBuf) -> io::Result<String> {
     let mut file = fs::File::open(path)?;
+
+    // Full hash for files less then 4 KiB
+    if file.metadata()?.len() < 4096 {
+        return hash_file(path);
+    }
+
     let mut buffer = [0; 4096];
     file.read_exact(&mut buffer)?;
 
