@@ -92,12 +92,17 @@ fn duplicate_check(files: Vec<PathBuf>, partial: bool) -> io::Result<Vec<PathBuf
 
     let groups: io::Result<Vec<Vec<PathBuf>>> = grouped_by_size
         .into_par_iter()
-        .map(|(_, files)| -> io::Result<Vec<PathBuf>> {
+        .map(|(_, mut files)| -> io::Result<Vec<PathBuf>> {
             // Only care about groups with more then one file
             if files.len() < 2 {
                 pb.inc(files.len() as u64);
                 return Ok(Vec::new());
             }
+
+            // Keep file with shortest name
+            files.sort_by_cached_key(|path| {
+                (path.file_name().unwrap_or_default().len(), path.clone())
+            });
 
             // Group by their hash
             let mut seen = HashSet::new();
