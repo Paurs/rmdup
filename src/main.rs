@@ -17,7 +17,7 @@ struct Cli {
     dry_run: bool,
 
     #[arg(short, long)]
-    full: bool,
+    partial: bool,
 
     #[arg(short)]
     recursive: bool,
@@ -30,7 +30,7 @@ fn main() -> io::Result<()> {
 
     if args.recursive {}
 
-    let duplicates = duplicate_check(list_files(&args.path), args.full)?;
+    let duplicates = duplicate_check(list_files(&args.path), args.partial)?;
 
     if args.dry_run {
         print!("Files to be deleted: ");
@@ -75,19 +75,17 @@ fn list_files(path: &PathBuf) -> Vec<PathBuf> {
         .collect()
 }
 
-fn duplicate_check<F>(files: Vec<PathBuf>, hash_function: F) -> std::io::Result<Vec<PathBuf>>
-where
-    F: Fn(&PathBuf) -> io::Result<String> + std::marker::Sync,
-{
+fn duplicate_check(files: Vec<PathBuf>, partial: bool) -> io::Result<Vec<PathBuf>> {
     let pb = ProgressBar::new(files.len() as u64);
-    let stlye = ProgressStyle::with_template(
+    let style = ProgressStyle::with_template(
         "[{elapsed_precise}] {bar:40.cyan/blue} {pos:>7}/{len:7} {msg}",
     )
     .unwrap();
-    pb.set_style(stlye);
+    pb.set_style(style);
+    pb.set_message("Check duplicates");
 
+    // Only files of the same size can be duplicates
     let mut grouped_by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
-
     for file in files {
         grouped_by_size
             .entry(file.metadata()?.len())
@@ -95,65 +93,65 @@ where
             .push(file);
     }
 
-    pb.set_message("Calculate Hashes");
-
-    // This is a mess
-    let duplicates = grouped_by_size
-        .par_iter()
-        .filter(|(_, files)| files.len() >= 2)
-        .filter_map(|(_, files)| {
-            let hashes = files
-                .iter()
-                .map(|file| {
-                    pb.inc(1);
-                    hash_function(file).ok()
-                })
-                .collect::<Option<Vec<_>>>()?;
-
-            if hashes.iter().all(|hash| hash == &hashes[0]) {
-                // Single duplicate group
-                Some(files[1..].to_vec())
-            } else {
-                // Multiple groups of duplicates of same file size
-                let mut grouped_by_hash: HashMap<&str, Vec<&PathBuf>> = HashMap::new();
-                for (i, file) in files.iter().enumerate() {
-                    grouped_by_hash.entry(&hashes[i]).or_default().push(file);
-                }
-                let dups: Vec<PathBuf> = grouped_by_hash
-                    .into_values()
-                    .filter(|group| group.len() >= 2)
-                    .flat_map(|group| group.into_iter().skip(1))
-                    .cloned()
-                    .collect();
-                Some(dups)
+    let groups: io::Result<Vec<Vec<PathBuf>>> = grouped_by_size
+        .into_par_iter()
+        .map(|(_, files)| -> io::Result<Vec<PathBuf>> {
+            // Only care about groups with more then one file
+            if files.len() < 2 {
+                pb.inc(files.len() as u64);
+                return Ok(Vec::new());
             }
+
+            // Group by their hash
+            let mut candidates: HashMap<String, Vec<PathBuf>> = HashMap::new();
+            for file in files {
+                let hash = if partial {
+                    partial_hash(&file)?
+                } else {
+                    hash_file(&file)?
+                };
+                candidates.entry(hash).or_default().push(file);
+                pb.inc(1);
+            }
+
+            Ok(candidates
+                .into_values()
+                .flat_map(|group| group.into_iter().skip(1))
+                .collect())
         })
-        .flatten()
         .collect();
 
-    pb.finish_with_message("Done");
-
-    Ok(duplicates)
+    match groups {
+        Ok(groups) => {
+            pb.finish_with_message("Done");
+            Ok(groups.into_iter().flatten().collect())
+        }
+        Err(error) => {
+            pb.abandon_with_message("Hashing failed");
+            Err(error)
+        }
+    }
 }
 
 fn delete_files(files: &Vec<PathBuf>) -> io::Result<()> {
     files.iter().try_for_each(fs::remove_file)
 }
 
-// hash full file
+// Hash full file
 fn hash_file(path: &PathBuf) -> io::Result<String> {
     let file = fs::File::open(path)?;
 
     let mut hasher = Sha256::new();
 
-    let mmap = unsafe { Mmap::map(&file)? };
-
-    hasher.update(&mmap);
+    if file.metadata()?.len() > 0 {
+        let mmap = unsafe { Mmap::map(&file)? };
+        hasher.update(&mmap);
+    }
 
     Ok(hex::encode(hasher.finalize()))
 }
 
-// Calculate hash for the first 4KiB of a file
+// Hash the first 4 KiB, falling back to the full hash for smaller files.
 fn partial_hash(path: &PathBuf) -> io::Result<String> {
     let mut file = fs::File::open(path)?;
 
