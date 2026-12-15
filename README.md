@@ -1,3 +1,3 @@
 # rmdup
 
-Simple rust program that deletes dupblicate files from a given path.
+Simple rust program that deletes duplicate files from a given path.
