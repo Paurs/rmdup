@@ -137,7 +137,7 @@ fn duplicate_check(files: Vec<PathBuf>, partial: bool) -> io::Result<Vec<PathBuf
     }
 }
 
-fn delete_files(files: &Vec<PathBuf>) -> io::Result<()> {
+fn delete_files(files: &[PathBuf]) -> io::Result<()> {
     files.iter().try_for_each(fs::remove_file)
 }
 
