@@ -5,8 +5,9 @@ use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
-use std::{fs, io};
+use std::{format, fs, io};
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
@@ -31,6 +32,8 @@ fn main() -> io::Result<()> {
     let files = list_files(&args.path, args.recursive)?;
     let duplicates = duplicate_check(files, args.partial)?;
 
+    let saved_space = sum_file_size(&duplicates);
+
     if args.dry_run {
         print!("Files to be deleted: ");
         if duplicates.is_empty() {
@@ -41,16 +44,21 @@ fn main() -> io::Result<()> {
             }
 
             println!(
-                "\nFound {} dublicate files in {}",
+                "\nFound {} dublicate files in {}. \nDeleting will free {}.",
                 &duplicates.len(),
-                &args.path.display()
+                &args.path.display(),
+                format_size(saved_space)
             );
         }
 
         Ok(())
     } else {
         delete_files(&duplicates)?;
-        println!("Deleted {} files.", duplicates.len());
+        println!(
+            "Deleted {} files. Freed {}.",
+            duplicates.len(),
+            format_size(saved_space)
+        );
         Ok(())
     }
 }
@@ -142,7 +150,7 @@ fn delete_files(files: &[PathBuf]) -> io::Result<()> {
 }
 
 // Hash full file
-fn hash_file(path: &PathBuf) -> io::Result<String> {
+fn hash_file(path: &PathBuf) -> io::Result<[u8; 32]> {
     let file = fs::File::open(path)?;
 
     let mut hasher = Sha256::new();
@@ -152,11 +160,11 @@ fn hash_file(path: &PathBuf) -> io::Result<String> {
         hasher.update(&mmap);
     }
 
-    Ok(hex::encode(hasher.finalize()))
+    Ok(hasher.finalize().into())
 }
 
 // Hash the first 4 KiB, falling back to the full hash for smaller files.
-fn partial_hash(path: &PathBuf) -> io::Result<String> {
+fn partial_hash(path: &PathBuf) -> io::Result<[u8; 32]> {
     let mut file = fs::File::open(path)?;
 
     // Full hash for files less then 4 KiB
@@ -170,5 +178,30 @@ fn partial_hash(path: &PathBuf) -> io::Result<String> {
     let mut hasher = Sha256::new();
     hasher.update(buffer);
 
-    Ok(hex::encode(hasher.finalize()))
+    Ok(hasher.finalize().into())
+}
+
+fn sum_file_size(files: &[PathBuf]) -> u64 {
+    files
+        .iter()
+        .map(|f| f.metadata().unwrap().blocks() * 512)
+        .sum()
+}
+
+fn format_size(bytes: u64) -> String {
+    let units = ["byte", "KiB", "MiB", "GiB"];
+
+    if bytes < 1024 {
+        return format!("{bytes} byte");
+    }
+
+    let mut size = bytes as f64;
+    let mut unit = 0;
+
+    while size >= 1024.0 && unit < units.len() - 1 {
+        size /= 1024.0;
+        unit += 1;
+    }
+
+    format!("{size:.2} {}", units[unit])
 }
